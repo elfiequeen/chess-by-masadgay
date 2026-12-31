@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шахматы на двоих</title>
+<style>
+:root{--bg:#ece7de;--ink:#2b241d;--panel:#fff;--frame:#4b4847;--light:#ebecd0;--dark:#739552;--mark:#ffd43b;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#1d1916;--ink:#f1e9df;--panel:#2c2621}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;gap:12px}
+h1{font:700 28px Georgia,serif;margin:0}
+#status{font-weight:600;text-align:center;background:var(--panel);padding:10px 20px;border-radius:24px;box-shadow:0 2px 8px #0002}
+#board{--size:var(--w);display:grid;grid-template:repeat(8,minmax(0,1fr))/repeat(8,minmax(0,1fr));width:var(--size);height:var(--size);border:8px solid var(--frame);border-radius:8px;box-shadow:0 12px 32px #0005}
+.sq{position:relative;border:0;padding:0;min-width:0;min-height:0;background:var(--light);color:#111;font-size:calc(var(--size)/10);line-height:1;cursor:pointer}
+.d{background:var(--dark)}
+.sq img{width:96%;height:96%;display:block;margin:auto;pointer-events:none;filter:drop-shadow(0 2px 2px #0006)}
+.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+.last{box-shadow:inset 0 0 0 100px #ffd43b66}
+.sel{box-shadow:inset 0 0 0 100px #ffd43bb3}
+.can::after{content:"";position:absolute;inset:35%;border-radius:50%;background:#0005}
+.can.w::after,.can.b::after{inset:3%;background:none;border:4px solid #0005}
+.sq[data-r]::before,.sq[data-f] span{position:absolute;font:600 11px system-ui;color:#4b6b32;text-shadow:none}
+.sq[data-r]::before{content:attr(data-r);top:2px;left:3px}
+.sq[data-f] span{bottom:1px;right:3px}
+.d[data-r]::before,.d[data-f] span{color:#fff}
+button.act,select{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid #0003;background:var(--panel);color:var(--ink);cursor:pointer}
+[hidden]{display:none}
+.clock{font:700 28px system-ui;font-variant-numeric:tabular-nums;background:var(--panel);padding:2px 16px;border-radius:8px;width:var(--w);display:flex;justify-content:space-between;align-items:center}
+.clock small{font:14px system-ui}
+.clock.on{background:#739552;color:#fff}
+.clock.low{background:#b3261e;color:#fff}
+:root{--w:max(280px,min(calc(100vw - 24px),calc(100vh - 380px),640px))}
+.pre{box-shadow:inset 0 0 0 100px #d9453bb3}
+</style>
+</head>
+<body>
+<h1>Шахматы на двоих</h1>
+<div id="status">Подключаюсь…</div>
+<button class="act" id="share" hidden>Скопировать ссылку для друга</button>
+<div class="clock" id="top"></div>
+<div id="board"></div>
+<div class="clock" id="bottom"></div>
+<div id="tcbox" hidden><label>Вам <select id="tcw"><option value="0+0">без ограничения</option><option value="1+0">1 мин</option><option value="3+2">3 мин + 2 с</option><option value="5+0">5 мин</option><option value="10+0" selected>10 мин</option><option value="15+10">15 мин + 10 с</option></select></label> <label>Другу <select id="tcb"><option value="0+0">без ограничения</option><option value="1+0">1 мин</option><option value="3+2">3 мин + 2 с</option><option value="5+0">5 мин</option><option value="10+0" selected>10 мин</option><option value="15+10">15 мин + 10 с</option></select></label></div>
+<label>Пешку превращать в <select id="promo"><option value="q">ферзя</option><option value="r">ладью</option><option value="b">слона</option><option value="n">коня</option></select></label>
+<button class="act" id="cancel" hidden>Отменить предходы</button>
+<button class="act" id="again" hidden>Новая партия</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const PIECES = {"wk": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#fff\" stroke=\"#333\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M20 3h5v4h4v5h-4v6h-5v-6h-4V7h4z\"/><path d=\"M14 35c-10-10-3-20 8.500-15C34 15 41 25 31 35z\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "wq": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#fff\" stroke=\"#333\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M13 35L8 13l8 9 2-14 4.500 13L27 8l2 14 8-9-5 22z\"/><circle cx=\"8\" cy=\"11\" r=\"2.500\"/><circle cx=\"18\" cy=\"7\" r=\"2.500\"/><circle cx=\"27\" cy=\"7\" r=\"2.500\"/><circle cx=\"37\" cy=\"11\" r=\"2.500\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "wr": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#fff\" stroke=\"#333\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M11 8h6v4h3V8h5v4h3V8h6v10l-4 3 2 14H13l2-14-4-3z\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "wb": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#fff\" stroke=\"#333\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M17 35c2-5-3-7-3-13s5-11 8.5-13c3.500 2 8.500 7 8.500 13s-5 8-3 13z\"/><circle cx=\"22.5\" cy=\"6.500\" r=\"3\"/><path d=\"M22.500 16v10M18 21h9\" fill=\"none\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "wn": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#fff\" stroke=\"#333\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M13 35c0-9 8-11 9-16l-8 5-5-4 8-10 3-1 1-5 5 5c8 3 9 14 7 26z\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "wp": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#fff\" stroke=\"#333\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M18.5 21h8c0 6 2.5 10 6 14h-20c3.5-4 6-8 6-14z\"/><rect x=\"14\" y=\"18.5\" width=\"17\" height=\"4.5\" rx=\"2.2\"/><circle cx=\"22.5\" cy=\"12.5\" r=\"7\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "bk": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#3a3a3a\" stroke=\"#111\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M20 3h5v4h4v5h-4v6h-5v-6h-4V7h4z\"/><path d=\"M14 35c-10-10-3-20 8.500-15C34 15 41 25 31 35z\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "bq": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#3a3a3a\" stroke=\"#111\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M13 35L8 13l8 9 2-14 4.500 13L27 8l2 14 8-9-5 22z\"/><circle cx=\"8\" cy=\"11\" r=\"2.500\"/><circle cx=\"18\" cy=\"7\" r=\"2.500\"/><circle cx=\"27\" cy=\"7\" r=\"2.500\"/><circle cx=\"37\" cy=\"11\" r=\"2.500\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "br": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#3a3a3a\" stroke=\"#111\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M11 8h6v4h3V8h5v4h3V8h6v10l-4 3 2 14H13l2-14-4-3z\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "bb": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#3a3a3a\" stroke=\"#111\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M17 35c2-5-3-7-3-13s5-11 8.5-13c3.500 2 8.500 7 8.500 13s-5 8-3 13z\"/><circle cx=\"22.5\" cy=\"6.500\" r=\"3\"/><path d=\"M22.500 16v10M18 21h9\" fill=\"none\" style=\"stroke:#ddd\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "bn": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#3a3a3a\" stroke=\"#111\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M13 35c0-9 8-11 9-16l-8 5-5-4 8-10 3-1 1-5 5 5c8 3 9 14 7 26z\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>", "bp": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 45 45\" width=\"90\" height=\"90\" fill=\"#3a3a3a\" stroke=\"#111\" stroke-width=\"1.8\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M18.5 21h8c0 6 2.5 10 6 14h-20c3.5-4 6-8 6-14z\"/><rect x=\"14\" y=\"18.5\" width=\"17\" height=\"4.5\" rx=\"2.2\"/><circle cx=\"22.5\" cy=\"12.5\" r=\"7\"/><rect x=\"9\" y=\"35\" width=\"27\" height=\"6\" rx=\"2\"/></svg>"};
+const $ = id => document.getElementById(id);
+const room = new URLSearchParams(location.search).get('g');
+const host = !room, me = host ? 'w' : 'b';
+const rand = () => Math.random().toString(36).slice(2, 10);
+const saved = (k, v) => { let x = sessionStorage.getItem(k); if (!x) sessionStorage.setItem(k, x = v); return x; };
+const code = host ? saved('room', 'chess2-' + rand() + rand()) : room;
+const token = saved('token', rand());
+const game = new Chess();
+if (host && sessionStorage.getItem('pgn')) game.load_pgn(sessionStorage.getItem('pgn'));
+let conn, sel = null, last = null, note = '', pre = [];
+// Позиция с учётом намеченных предходов
+function view() {
+  const v = {};
+  for (const f of 'abcdefgh') for (let r = 1; r <= 8; r++) v[f + r] = game.get(f + r);
+  for (const m of pre) {
+    let p = v[m.from];
+    if (!p) continue;
+    if (p.type === 'k' && m.from[0] === 'e' && 'cg'.includes(m.to[0])) {
+      const r = m.from[1], rook = (m.to[0] === 'g' ? 'h' : 'a') + r;
+      v[(m.to[0] === 'g' ? 'f' : 'd') + r] = v[rook]; v[rook] = null;
+    }
+    if (p.type === 'p' && '18'.includes(m.to[1])) p = {type: m.promotion, color: p.color};
+    v[m.to] = p; v[m.from] = null;
+  }
+  return v;
+}
+const online = () => conn && conn.open;
+
+// Часы: главные у создателя комнаты
+const fresh = (tcw, tcb) => {
+  const [wm, wi] = tcw.split('+').map(Number), [bm, bi] = tcb.split('+').map(Number);
+  return {tcw, tcb, w: wm * 60000, b: bm * 60000, incw: wi * 1000, incb: bi * 1000, since: 0, run: false, flag: null};
+};
+let clock = (host && JSON.parse(sessionStorage.getItem('clock2'))) || fresh('10+0', '10+0');
+$('tcw').value = clock.tcw;
+$('tcb').value = clock.tcb;
+const chosen = () => fresh($('tcw').value, $('tcb').value);
+const limited = c => clock['tc' + c] !== '0+0';
+const over = () => game.game_over() || !!clock.flag;
+const left = c => Math.max(0, clock[c] - (clock.run && limited(c) && game.turn() === c ? Date.now() - clock.since : 0));
+function press() { // вызывается сразу после хода
+  const c = game.turn() === 'w' ? 'b' : 'w';
+  if (clock.run && limited(c)) clock[c] -= Date.now() - clock.since - clock['inc' + c];
+  clock.since = Date.now();
+  clock.run = (limited('w') || limited('b')) && !game.game_over();
+}
+function expired() {
+  if (!clock.run || !limited(game.turn()) || left(game.turn()) > 0) return false;
+  clock.flag = game.turn(); clock[clock.flag] = 0; clock.run = false; sel = null; pre = [];
+  return true;
+}
+function showClocks() {
+  for (const [id, c, name] of [['top', me === 'w' ? 'b' : 'w', 'Друг'], ['bottom', me, 'Вы']]) {
+    const ms = left(c), t = Math.ceil(ms / 1000), el = $(id);
+    el.hidden = !limited(c);
+    el.className = 'clock' + (clock.run && game.turn() === c ? ' on' : '') + (ms < 20000 ? ' low' : '');
+    el.innerHTML = '<small>' + name + '</small>' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+  }
+}
+setInterval(() => { if (host && expired()) { sync(); draw(); } showClocks(); }, 200);
+
+function draw() {
+  const board = $('board');
+  board.textContent = '';
+  const files = 'abcdefgh'.split(''), ranks = [8,7,6,5,4,3,2,1];
+  if (me === 'b') { files.reverse(); ranks.reverse(); }
+  const pos = view();
+  const targets = sel ? game.moves({square: sel, verbose: true}).map(m => m.to) : [];
+  for (const r of ranks) for (const f of files) {
+    const s = f + r, p = pos[s], el = document.createElement('button');
+    el.className = 'sq' + ((f.charCodeAt(0) + r) % 2 ? '' : ' d') + (p ? ' ' + p.color : '')
+      + (s === sel ? ' sel' : '') + (pre.some(m => s === m.from || s === m.to) ? ' pre' : '') + (last && (s === last.from || s === last.to) ? ' last' : '')
+      + (targets.includes(s) ? ' can' : '');
+    if (p) {
+      const img = new Image();
+      img.src = 'data:image/svg+xml,' + encodeURIComponent(PIECES[p.color + p.type]);
+      img.alt = '';
+      img.onerror = () => img.replaceWith({p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}[p.type] + '\uFE0E');
+      el.appendChild(img);
+    }
+    if (f === files[0]) el.dataset.r = r;
+    if (r === ranks[7]) {
+      el.dataset.f = f;
+      const letter = document.createElement('span');
+      letter.textContent = f;
+      el.appendChild(letter);
+    }
+    el.setAttribute('aria-label', s);
+    el.onclick = () => click(s);
+    board.appendChild(el);
+  }
+  const mine = game.turn() === me;
+  $('status').textContent = note ? note
+    : !online() ? (host ? 'Отправьте другу ссылку и ждите его' : 'Подключаюсь к другу…')
+    : clock.flag ? (game.fen().split(' ')[0].replace(clock.flag === 'w' ? /[^pnbrq]/g : /[^PNBRQ]/g, '') === '' ? 'Время вышло. Ничья' : clock.flag === me ? 'Время вышло. Вы проиграли' : 'У друга вышло время. Вы победили!')
+    : game.in_checkmate() ? (mine ? 'Мат. Вы проиграли' : 'Мат. Вы победили!')
+    : game.game_over() ? 'Ничья'
+    : (mine ? 'Ваш ход' : 'Ход друга') + (game.in_check() ? ', шах' : '') + (me === 'w' ? ' (вы белые)' : ' (вы чёрные)');
+  $('share').hidden = !host || online();
+  $('cancel').hidden = !pre.length;
+  $('again').hidden = !host || !over();
+  $('tcbox').hidden = !host || game.history().length > 0;
+  showClocks();
+}
+
+function apply(move) {
+  if (host && expired()) { sync(); return; }
+  if (!game.move(move)) return false;
+  last = move; press();
+  if (host) sync(); else conn.send({move});
+  return true;
+}
+
+function click(s) {
+  if (!online() || over()) return;
+  const p = view()[s], mine = p && p.color === me;
+  if (game.turn() !== me) { // предходы
+    if (sel === s) sel = null;
+    else if (sel) { pre.push({from: sel, to: s, promotion: $('promo').value}); sel = null; }
+    else if (mine) sel = s;
+    else pre = [];
+  } else {
+    if (pre.length) { pre = []; sel = null; }
+    if (game.get(s) && game.get(s).color === me) sel = s;
+    else if (sel) {
+      const move = {from: sel, to: s, promotion: $('promo').value};
+      sel = null;
+      apply(move);
+    }
+  }
+  draw();
+}
+
+function runPremove() {
+  if (over()) pre = [];
+  if (!pre.length || game.turn() !== me || !online()) return;
+  if (!apply(pre.shift())) { pre = []; sel = null; }
+}
+
+// Партию хранит создатель комнаты и рассылает её другу
+function sync() {
+  sessionStorage.setItem('pgn', game.pgn());
+  sessionStorage.setItem('clock2', JSON.stringify(clock));
+  if (online()) conn.send({pgn: game.pgn(), last, clock: {...clock, w: left('w'), b: left('b')}});
+}
+
+function wire(c) {
+  conn = c;
+  c.on('open', () => { note = ''; if (host) sync(); draw(); });
+  c.on('data', d => {
+    if (c !== conn) return;
+    if (host) {
+      if (!expired() && !clock.flag && d.move && game.turn() === 'b' && game.move(d.move)) { last = d.move; press(); }
+      sync();
+    } else {
+      if (d.bye) { kicked = true; note = 'Партию открыли в другом окне. Обновите страницу, чтобы вернуться'; return draw(); }
+      game.reset();
+      if (d.pgn) game.load_pgn(d.pgn);
+      last = d.last;
+      if (sel && (view()[sel] || {}).color !== me) sel = null;
+      if (!game.history().length) { pre = []; sel = null; }
+      clock = {...d.clock, since: Date.now()};
+    }
+    runPremove();
+    draw();
+  });
+  c.on('close', () => {
+    if (c !== conn) return;
+    draw();
+    if (!host && !kicked) setTimeout(join, 2000);
+  });
+}
+
+let peer;
+let kicked = false;
+function join() {
+  if (kicked || online() || peer.destroyed || peer.disconnected) return;
+  const c = peer.connect(code, {reliable: true, metadata: token});
+  wire(c);
+  setTimeout(() => { // соединение зависло: пробуем заново
+    if (c !== conn || c.open || kicked) return;
+    note = 'Не удаётся соединиться. Пробую снова… Попробуйте другую сеть или Wi-Fi';
+    draw(); c.close(); join();
+  }, 10000);
+}
+
+function start() {
+  peer = host ? new Peer(code) : new Peer();
+  peer.on('open', () => { note = ''; if (!host) join(); draw(); });
+  peer.on('connection', c => {
+    if (!host) return c.close();
+    // Впускаем последнего, кто открыл ссылку: друг мог сменить вкладку или браузер
+    const old = conn, other = old && old.metadata !== c.metadata;
+    wire(c);
+    if (!old) return;
+    if (other && old.open) { old.send({bye: true}); setTimeout(() => old.close(), 500); }
+    else old.close();
+  });
+  peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 2000));
+  peer.on('error', e => {
+    note = e.type === 'peer-unavailable' ? 'Друг не в сети. Пробую снова…' : 'Проблема со связью. Пробую снова…';
+    draw();
+    if (e.type === 'peer-unavailable') setTimeout(join, 3000);
+    else if (peer.destroyed) setTimeout(start, 3000);
+  });
+}
+
+$('share').onclick = () => {
+  const url = location.origin + location.pathname + '?g=' + code;
+  navigator.clipboard.writeText(url)
+    .then(() => $('share').textContent = 'Ссылка скопирована')
+    .catch(() => prompt('Скопируйте ссылку', url));
+};
+$('cancel').onclick = () => { pre = []; sel = null; draw(); };
+$('again').onclick = () => { game.reset(); last = sel = null; pre = []; clock = chosen(); sync(); draw(); };
+$('tcw').onchange = $('tcb').onchange = () => { if (!game.history().length) { clock = chosen(); sync(); draw(); } };
+document.addEventListener('visibilitychange', () => { // телефон мог усыпить вкладку
+  if (document.hidden || !peer || peer.destroyed) return;
+  if (peer.disconnected) peer.reconnect(); else if (!host) join();
+});
+draw();
+start();
+</script>
+</body>
+</html>
